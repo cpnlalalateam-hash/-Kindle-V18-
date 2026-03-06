@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>LaLaLa出版社 V30 (Word-Engine)</title>
+    <script src="https://unpkg.com/docx@7.1.0/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        body { background-color: #1a1a1a; color: #eee; font-family: "MS Mincho", serif; display: flex; height: 100vh; margin: 0; overflow: hidden; }
+        .editor-side { width: 35%; padding: 20px; background: #1a1a1a; border-right: 2px solid #444; overflow-y: auto; display: flex; flex-direction: column; box-sizing: border-box; }
+        .preview-side { width: 65%; background: #333; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .phone-frame { width: 320px; height: 569px; background: #000; border: 12px solid #222; border-radius: 40px; position: relative; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.8); }
+        #book-viewport { width: 100%; height: 100%; display: flex; flex-direction: row-reverse; transition: transform 0.3s ease-out; position: absolute; top: 0; right: 0; }
+        .page { width: 320px; height: 100%; flex-shrink: 0; position: relative; box-sizing: border-box; }
+        .cover-page { background: #000; overflow: hidden; }
+        #p-img { width: 100%; height: 100%; object-fit: cover; display: none; opacity: 0.8; position: absolute; top:0; left:0; z-index:1; }
+        .p-text-layer { position: relative; z-index: 2; width: 100%; height: 100%; padding: 40px 20px; writing-mode: vertical-rl; text-orientation: upright; color: #fff; display: flex; flex-direction: row; justify-content: space-between; }
+        .content-page { background: #fff; color: #000; padding: 40px 20px; writing-mode: vertical-rl; text-orientation: upright; font-size: 18px; line-height: 2.2; white-space: pre-wrap; }
+        .toc-link { color: #2980b9; text-decoration: underline; margin-left: 1.5em; cursor: pointer; display: block; line-height: 2.8; font-size: 0.9em; }
+        input, textarea { background: #222; color: #fff; border: 1px solid #444; padding: 12px; border-radius: 8px; margin-bottom: 10px; width: 100%; }
+        .btn-export { background: #27ae60; color: white; padding: 18px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; font-size: 1.1em; }
+        .nav-btn { background: #27ae60; color: white; border: none; padding: 12px 25px; border-radius: 30px; cursor: pointer; font-weight: bold; margin: 20px 10px; }
+    </style>
+</head>
+<body>
+<div class="editor-side">
+    <h2 style="color:#27ae60; margin:0 0 10px 0;">V30 (Kindle-Direct)</h2>
+    <input type="file" id="image-input" accept="image/*" onchange="previewImage(this)">
+    <button class="btn-export" onclick="generateWord()">【本物のWordを射出する】</button>
+    <label style="font-size:11px; color:#aaa;">▼ タイトル</label><input type="text" id="title-input" oninput="update()">
+    <label style="font-size:11px; color:#aaa;">▼ あらすじ</label><textarea id="abstract-input" style="height:60px;" oninput="update()"></textarea>
+    <label style="font-size:11px; color:#aaa;">▼ 本文（第○話で目次化）</label><textarea id="body-input" style="flex:1;" oninput="update()"></textarea>
+</div>
+
+<div class="preview-side">
+    <div class="phone-frame">
+        <div id="book-viewport">
+            <div class="page cover-page">
+                <img id="p-img">
+                <div class="p-text-layer"><div id="preview-title" style="font-size:1.8em; font-weight:bold;"></div><div id="preview-abstract" style="width:60px; font-size:0.9em;"></div></div>
+            </div>
+            <div class="page content-page" style="background:#fafafa;"><div style="border-bottom:2px solid #333; font-weight:bold; margin-bottom:1em;">目次</div><div id="p-toc"></div></div>
+            <div class="page content-page" id="book-content"></div>
+        </div>
+    </div>
+    <div style="display:flex;"><button class="nav-btn" onclick="movePage(1)">◀ 前へ</button><button class="nav-btn" onclick="movePage(-1)">次へ ▶</button></div>
+</div>
+
+<script>
+    let currentIdx = 0; let base64Img = null;
+    function movePage(dir) { currentIdx += dir; if(currentIdx < 0) currentIdx = 0; if(currentIdx > 2) currentIdx = 2; document.getElementById('book-viewport').style.transform = `translateX(${currentIdx * 320}px)`; }
+
+    function previewImage(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = e => { 
+                base64Img = e.target.result;
+                document.getElementById('p-img').src = base64Img;
+                document.getElementById('p-img').style.display = 'block';
+                update();
+            };
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function update() {
+        document.getElementById('preview-title').innerText = document.getElementById('title-input').value;
+        document.getElementById('preview-abstract').innerText = document.getElementById('abstract-input').value;
+        const lines = document.getElementById('body-input').value.split('\n');
+        let tocHtml = ""; let cleanBody = "";
+        lines.forEach(l => {
+            if (l.match(/^(第.{1,3}話|第.{1,3}章|一、|二、|三、|【.*】)/)) {
+                tocHtml += `<div class="toc-link" onclick="movePage(-2)">・${l}</div>`;
+                cleanBody += `\n【${l}】\n`;
+            } else {
+                let line = l.replace(/([、。])\s+/g, '$1');
+                if (line.length > 0 && !/^[ 　「『（]/.test(line)) line = "　" + line;
+                cleanBody += line + "\n";
+            }
+        });
+        document.getElementById('p-toc').innerHTML = tocHtml;
+        document.getElementById('book-content').innerText = cleanBody.replace(/…/g, "……");
+    }
+
+    async function generateWord() {
+        const title = document.getElementById('title-input').value;
+        const abstract = document.getElementById('abstract-input').value;
+        const bodyText = document.getElementById('book-content').innerText;
+        
+        const doc = new docx.Document({
+            sections: [{
+                properties: { type: docx.SectionType.CONTINUOUS, page: { margin: { top: 720, right: 720, bottom: 720, left: 720 } } },
+                children: [
+                    new docx.Paragraph({ text: title, heading: docx.HeadingLevel.TITLE, alignment: docx.AlignmentType.CENTER }),
+                    new docx.Paragraph({ text: "著者：LaLaLa", alignment: docx.AlignmentType.CENTER }),
+                    new docx.Paragraph({ text: abstract, alignment: docx.AlignmentType.CENTER }),
+                    new docx.Paragraph({ text: "【目次】", heading: docx.HeadingLevel.HEADING_1, breakCount: 1 }),
+                    new docx.Paragraph({ text: bodyText, spacing: { line: 440 } })
+                ],
+            }],
+        });
+
+        docx.Packer.toBlob(doc).then(blob => {
+            saveAs(blob, `${title || 'Kindle_Book'}.docx`);
+            alert("Wordファイルを射出しました！これをKDPへアップロードしてください。");
+        });
+    }
+</script>
+</body>
+</html>
